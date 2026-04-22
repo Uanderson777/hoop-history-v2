@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Hoop History: Oscar Special Edition</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: #000814; font-family: 'Segoe UI', Arial, sans-serif; color: white; }
+        #gui { position: absolute; top: 20px; width: 100%; display: flex; justify-content: center; gap: 15px; z-index: 10; }
+        .panel { background: rgba(0,0,0,0.9); border: 1px solid #ff6600; border-radius: 12px; padding: 10px 20px; text-align: center; min-width: 110px; }
+        .panel h4 { margin: 0; font-size: 10px; color: #ff6600; text-transform: uppercase; }
+        .panel p { margin: 5px 0 0; font-size: 24px; font-weight: bold; }
+        #timer-panel { border-color: #00ffcc; display: none; }
+        #media-controls { position: absolute; bottom: 20px; left: 20px; display: flex; flex-direction: column; gap: 10px; z-index: 100; }
+        .ctrl-group { background: rgba(0,0,0,0.85); padding: 12px 20px; border-radius: 15px; border: 1px solid #ff6600; display: flex; align-items: center; gap: 15px; }
+        .btn-media { background: #ff6600; border: none; color: white; padding: 8px 15px; border-radius: 8px; cursor: pointer; font-weight: bold; font-size: 12px; }
+        #history-card { position: absolute; top: 20px; right: 20px; width: 340px; background: rgba(0,0,0,0.95); border: 2px solid #ff6600; border-radius: 20px; padding: 20px; text-align: center; transition: 0.5s; }
+        #ball-3d { width: 80px; height: 80px; background: radial-gradient(circle at 30% 30%, #ff8c00, #4d2600); border-radius: 50%; margin: 10px auto; border: 4px solid #111; display: flex; align-items: center; justify-content: center; font-size: 18px; font-weight: bold; }
+        #name-display { color: #ff6600; font-size: 22px; font-weight: bold; margin: 15px 0; display: block; }
+        #bio-display { font-size: 15px; color: #ddd; line-height: 1.6; height: 220px; overflow-y: auto; text-align: left; border-top: 1px solid #333; padding-top: 10px; font-style: italic; }
+        #win-screen { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.95); display: none; flex-direction: column; align-items: center; justify-content: center; z-index: 1000; text-align: center; }
+        #btn-shoot { position: absolute; bottom: 40px; left: 50%; transform: translateX(-50%); background: #ff6600; border: none; padding: 22px 60px; border-radius: 50px; color: white; font-size: 24px; font-weight: bold; cursor: pointer; z-index: 5; }
+        canvas { display: block; }
+        input[type=range] { accent-color: #ff6600; cursor: pointer; width: 80px; }
+    </style>
+</head>
+<body>
+
+<div id="gui">
+    <div class="panel"><h4>NÍVEL</h4><p id="lvl">1</p></div>
+    <div class="panel"><h4>PONTOS</h4><p id="pts">0</p></div>
+    <div class="panel" id="timer-panel"><h4>TEMPO</h4><p id="timer">05:00</p></div>
+    <div class="panel"><h4>ANO</h4><p id="year">1891</p></div>
+</div>
+
+<div id="media-controls">
+    <div class="ctrl-group">
+        <button class="btn-media" id="btn-music">🎵 MÚSICA: OFF</button>
+        <button class="btn-media" id="btn-bot">🤖 BOT: OFF</button>
+    </div>
+    <div class="ctrl-group"><label>🔊 VOZ</label><input type="range" id="voiceVol" min="0" max="1" step="0.1" value="0.7"></div>
+</div>
+
+<div id="history-card">
+    <div id="ball-3d">1891</div>
+    <span id="name-display">James Naismith</span>
+    <div id="bio-display">Carregando história...</div>
+</div>
+
+<div id="win-screen">
+    <h1 style="font-size: 60px; color: #ff6600;">VENCEDOR</h1>
+    <p style="font-size: 24px;">PONTOS: <span id="final-pts">0</span></p>
+    <button onclick="location.reload()" style="padding: 15px 30px; background: #ff6600; color: white; border: none; border-radius: 10px; cursor: pointer;">REINICIAR</button>
+</div>
+
+<button id="btn-shoot">ARREMESSAR (ESPAÇO)</button>
+<canvas id="court"></canvas>
+
+<audio id="bgMusic" loop><source src="https://www.soundhelix.com/examples/mp3/SoundHelix-Song-8.mp3" type="audio/mpeg"></audio>
+
+<script>
+    const canvas = document.getElementById("court");
+    const ctx = canvas.getContext("2d");
+    const bgMusic = document.getElementById("bgMusic");
+    const voiceVol = document.getElementById("voiceVol");
+    const btnMusic = document.getElementById("btn-music");
+    const btnBot = document.getElementById("btn-bot");
+    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+
+    let score = 0, level = 1, isTimeAttack = false, timeLeft = 300, botActive = false;
+    let ball = { x: canvas.width/2, y: canvas.height-180, z: 1, r: 45, vx: 0, vy: 0, vz: 0, active: false };
+    let rim = { x: canvas.width/2, y: 320, r: 70 };
+
+    const dataLendas = [
+        { n: "James Naismith", a: 1891, d: "Em 1891, o professor Naismith inventou o basquete usando cestas de pêssego." },
+        { n: "Berlim 1936", a: 1936, d: "O basquete estreia nas Olimpíadas, ganhando o cenário mundial." },
+        { n: "Fundação da NBA", a: 1946, d: "A criação da maior liga do mundo, profissionalizando o espetáculo." },
+        { n: "Bill Russell", a: 1957, d: "A lenda dos 11 títulos. Russell dominou o garrafão pelo Celtics." },
+        { n: "Michael Jordan", a: 1991, d: "Sua Majestade. O homem que transformou o basquete em fenômeno global." },
+        { n: "Kobe Bryant", a: 2000, d: "Mamba Mentality. Cinco anéis e uma dedicação inigualável ao jogo." },
+        { n: "Stephen Curry", a: 2015, d: "O revolucionário da linha de três pontos. O jogo nunca mais foi o mesmo." },
+        { n: "Hortência Marcari", a: 1994, d: "A Rainha. Campeã mundial e orgulho do basquete brasileiro." },
+        { n: "Oscar Schmidt", a: 1987, d: "Mão Santa. O maior cestinha da história. 49.973 pontos de puro amor ao Brasil." }
+    ];
+
+    function playBasketSound() {
+        const noise = audioCtx.createBufferSource();
+        const buffer = audioCtx.createBuffer(1, audioCtx.sampleRate * 0.3, audioCtx.sampleRate);
+        const data = buffer.getChannelData(0);
+        for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+        noise.buffer = buffer;
+        const filter = audioCtx.createBiquadFilter();
+        filter.type = 'lowpass'; filter.frequency.setValueAtTime(1000, audioCtx.currentTime);
+        const gain = audioCtx.createGain();
+        gain.gain.setValueAtTime(0.2, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.2);
+        noise.connect(filter); filter.connect(gain); gain.connect(audioCtx.destination);
+        noise.start();
+    }
+
+    function narrar(texto) {
+        window.speechSynthesis.cancel();
+        const msg = new SpeechSynthesisUtterance(texto);
+        msg.lang = 'pt-BR'; msg.volume = voiceVol.value; msg.rate = 0.9;
+        window.speechSynthesis.speak(msg);
+    }
+
+    function draw() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        let grad = ctx.createRadialGradient(canvas.width/2, canvas.height/2, 0, canvas.width/2, canvas.height/2, canvas.width);
+        grad.addColorStop(0, "#001a33"); grad.addColorStop(1, "#00050a");
+        ctx.fillStyle = grad; ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.strokeStyle = "red"; ctx.lineWidth = 6;
+        ctx.beginPath(); ctx.ellipse(rim.x, rim.y, rim.r, 15, 0, 0, Math.PI * 2); ctx.stroke();
+        const scale = 1 / ball.z;
+        ctx.beginPath(); ctx.arc(ball.x, ball.y, ball.r * scale, 0, Math.PI*2);
+        ctx.fillStyle = "#ff6600"; ctx.fill();
+        if (ball.active) {
+            ball.y += ball.vy; ball.x += ball.vx; ball.z += ball.vz; ball.vy += 0.95;
+            if (ball.vy > 0 && Math.abs(ball.y - rim.y) < 25 && Math.abs(ball.x - rim.x) < rim.r && ball.z > 3.4) {
+                playBasketSound(); marcarPonto(); resetBall();
+            }
+            if (ball.y > canvas.height + 100) resetBall();
+        } else if (botActive && !isTimeAttack) {
+            setTimeout(shoot, 1000);
+        }
+        requestAnimationFrame(draw);
+    }
+
+    function marcarPonto() {
+        score += 2; document.getElementById("pts").innerText = score;
+        if (!isTimeAttack) {
+            level++; document.getElementById("lvl").innerText = level;
+            let idx = (level - 1) % dataLendas.length;
+            if (level > dataLendas.length) startTimeAttack();
+            else {
+                let l = dataLendas[idx];
+                document.getElementById("name-display").innerText = l.n;
+                document.getElementById("year").innerText = l.a;
+                document.getElementById("bio-display").innerText = l.d;
+                document.getElementById("ball-3d").innerText = l.a;
+                narrar(l.d);
+            }
+        }
+    }
+
+    function startTimeAttack() {
+        isTimeAttack = true;
+        document.getElementById("history-card").style.opacity = "0";
+        document.getElementById("timer-panel").style.display = "block";
+        narrar("Hora do desafio! Tente bater o recorde.");
+        setInterval(() => {
+            if (timeLeft > 0) {
+                timeLeft--;
+                let m = Math.floor(timeLeft/60), s = timeLeft%60;
+                document.getElementById("timer").innerText = `${m}:${s.toString().padStart(2,'0')}`;
+            } else endGame();
+        }, 1000);
+    }
+
+    function endGame() {
+        document.getElementById("win-screen").style.display = "flex";
+        document.getElementById("final-pts").innerText = score;
+    }
+
+    function resetBall() { ball.active = false; ball.x = canvas.width/2; ball.y = canvas.height-180; ball.z = 1; }
+
+    function shoot() {
+        if (!ball.active) {
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            ball.active = true; ball.vy = -28; ball.vz = 0.125;
+            ball.vx = (Math.random() - 0.5) * 5;
+        }
+    }
+
+    btnMusic.onclick = () => {
+        if (bgMusic.paused) { bgMusic.play(); bgMusic.volume = 0.2; btnMusic.innerText = "🎵 MÚSICA: ON"; }
+        else { bgMusic.pause(); btnMusic.innerText = "🎵 MÚSICA: OFF"; }
+    };
+    btnBot.onclick = () => { botActive = !botActive; btnBot.innerText = botActive ? "🤖 BOT: ON" : "🤖 BOT: OFF"; };
+    document.getElementById("btn-shoot").onclick = shoot;
+    window.onkeydown = (e) => { if(e.code === "Space") shoot(); };
+    window.onload = () => { document.getElementById("bio-display").innerText = dataLendas[0].d; narrar(dataLendas[0].d); };
+    draw();
+</script>
+</body>
+</html>
